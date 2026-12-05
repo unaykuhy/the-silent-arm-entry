@@ -124,3 +124,7 @@ Run a script from the repository root with Blender's background mode, for exampl
 ```
 
 Scripts accept optional names after `--` to render selected subjects. All materials, geometry, poses, and scene data are authored inline. No downloaded models, images, fonts, libraries, or external textures are required.
+
+### Session four navigation and flight review
+
+Atlas and Hangar are actual in-game tab captures, with all ten colony labels, routes, spacecraft position, four Tier 1 ships and three rovers. Flight captures retain Kilnmoon and Lowlight while showing nonzero velocity and ion exhaust. The heading-up radar tracks eighteen orbital contacts. Fleet export now retains identification lettering, evaluated corner normals and more surface geometry from the hero scenes; locked ship ratings are unchanged. The initial SwiftShader baseline on this VM measured 4.25 FPS at 960×540 render resolution. Full mission play reached all three relays and four spacecraft; final rover validation is repeated after the performance work.

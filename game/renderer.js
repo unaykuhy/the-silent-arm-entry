@@ -9,11 +9,11 @@ varying vec3 vNormal,vPosition,vLocal,vColor,vLight;varying float vEmission;
 void main(){vec4 p=uModel*vec4(aPosition,1.);vPosition=p.xyz;vLocal=aPosition;
  vNormal=normalize(uNormal*aNormal);vColor=aColor;vEmission=aEmission;
  float diffuse=max(0.,dot(vNormal,normalize(vec3(-.65,.55,.65))));float fill=max(0.,dot(vNormal,normalize(vec3(.7,.1,-.6))));
- vLight=vec3(.20,.27,.38)+diffuse*vec3(1.1,1.,.82)+fill*vec3(.09,.18,.28);
+ vLight=vec3(.065,.09,.15)+diffuse*vec3(.94,1.08,1.28)+fill*vec3(.035,.07,.11);
  gl_Position=uVP*p;gl_PointSize=1.2+aEmission*2.3;}`;
 const FS={
- solid:`precision highp float;uniform vec3 uTint;varying vec3 vColor,vLight;varying float vEmission;
- void main(){vec3 c=vColor*uTint*(vLight+vEmission*1.5);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
+ solid:`precision highp float;uniform vec3 uTint,uEye;varying vec3 vColor,vLight,vNormal,vPosition;varying float vEmission;
+ void main(){vec3 N=normalize(vNormal),V=normalize(uEye-vPosition),L=normalize(vec3(-.65,.55,.65));float spec=pow(max(0.,dot(N,normalize(L+V))),44.);float rim=pow(1.-max(0.,dot(N,V)),4.);vec3 c=vColor*uTint*(vLight+vEmission*1.5)+spec*vec3(.48,.62,.8)+rim*vec3(.015,.045,.075);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
  planet:`precision highp float;uniform sampler2D uPlanetTex;varying vec3 vColor,vLight;
  void main(){vec4 t=texture2D(uPlanetTex,vColor.xy);vec3 c=t.rgb*(vLight+t.a*.9);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
  atmosphere:`precision highp float;uniform vec3 uEye,uTint;varying vec3 vPosition,vNormal;
@@ -100,6 +100,7 @@ export class Renderer{
   this.draw(this.planet,transform(pp,[r,r,r],time*.008),1,[1,1,1],s.system);
   g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE);g.depthMask(false);this.draw(this.planet,transform(pp,[r*1.025,r*1.025,r*1.025]),2,s.system===0?[1,.3,.06]:s.system===1?[.05,.6,.9]:[.7,.6,.25]);g.depthMask(true);g.disable(g.BLEND);
   this.draw(this.sphere,transform([42,30,-190],[8,8,8]),3,[.38,.42,.47]);
+  this.draw(this.sphere,transform([22,13,-110],[3.4,3.4,3.4]),3,[.30,.35,.43]);
   for(const a of this.asteroids)this.draw(this.rock,transform(a.p,[a.s,a.s*.8,a.s*1.1],a.a+time*.008,a.a*.3),3,[.28,.24,.19]);
   this.station(s.system,time);
   for(const [i,p]of [[0,[-14,-1,-10]],[1,[17,3,-29]],[2,[-8,-3,-64]]])if(!s.salvaged.includes(s.system+':'+i)){

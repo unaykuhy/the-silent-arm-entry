@@ -27,13 +27,14 @@ def play():
     page.wait_for_timeout(300)
    raise AssertionError('Approach failed: '+str(distance()))
   def shot(name):
-   page.mouse.move(970,684);page.wait_for_timeout(300)
+   page.keyboard.down('w');page.wait_for_function("+document.querySelector('#speed').textContent>15");page.mouse.move(970,684);page.wait_for_timeout(150)
    path=SHOTS/name
    for quality in [88,84,80,76]:
     page.screenshot(path=str(path),type='jpeg',quality=quality)
     if path.stat().st_size<=262144:break
    assert path.stat().st_size<=262144
-   print('SCREENSHOT',name,path.stat().st_size,flush=True)
+   page.keyboard.up('w')
+   print('SCREENSHOT',name,path.stat().st_size,'speed',page.locator('#speed').inner_text(),flush=True)
   def scan():
    page.keyboard.press('r');wait_text('#scanState','CATALOGUED')
   def dock():
@@ -69,10 +70,10 @@ def play():
   assert page.locator('#relays').inner_text()=='3 / 3'
   page.keyboard.press('e');wait_text('#overlay','Welcome back');click('hangar');page.locator('[data-ship="argus"]').click();wait_text('#vessel','ARGUS');click('close')
   page.keyboard.press('r');page.wait_for_timeout(500)
-  shot('03-dawnline-three-lanterns.jpg')
+  # Submission shot 03 is captured from the real Atlas tab by capture_panels.py.
   page.keyboard.press('e');wait_text('#overlay','Welcome back');click('deploy');wait_text('#flightMode','ROVER')
   page.keyboard.down('w');page.wait_for_timeout(800);page.keyboard.up('w');page.keyboard.press('r');page.wait_for_timeout(500)
-  shot('04-orbital-rover-survey.jpg')
+  # Submission shot 04 is the real Hangar tab; rover play remains verified here.
   page.reload(wait_until='networkidle');page.locator('[data-action="continue"]').click();wait_text('#flightMode','ROVER')
   page.keyboard.press('e');wait_text('#vessel','ARGUS')
   for rover in ['skimmer','burrower']:

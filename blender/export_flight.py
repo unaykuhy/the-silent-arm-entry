@@ -8,10 +8,10 @@ def export(name):
     out=bytearray();count=0
     for ob in bpy.context.scene.objects:
         if ob.type=='MESH' and len(ob.data.polygons)>256:
-            lod=ob.modifiers.new('Flight mesh curvature-preserving reduction','DECIMATE');lod.ratio=.32
+            lod=ob.modifiers.new('Flight mesh curvature-preserving reduction','DECIMATE');lod.ratio=.55
     deps=bpy.context.evaluated_depsgraph_get();deps.update()
     for ob in list(bpy.context.scene.objects):
-        if ob.type not in ['MESH','CURVE'] or ob.hide_render:continue
+        if ob.type not in ['MESH','CURVE','FONT'] or ob.hide_render:continue
         ev=ob.evaluated_get(deps);me=ev.to_mesh()
         if not me:continue
         me.calc_loop_triangles();M=ob.matrix_world;N=M.to_3x3().inverted().transposed()
@@ -24,8 +24,8 @@ def export(name):
                 if bs:
                     col=tuple(bs.inputs['Base Color'].default_value[:3])
                     emit=min(1,bs.inputs['Emission Strength'].default_value*.16)
-            for vi in tri.vertices:
-                v=me.vertices[vi];pos=M@v.co;normal=(N@v.normal).normalized()
+            for li in tri.loops:
+                v=me.vertices[me.loops[li].vertex_index];pos=M@v.co;normal=(N@me.corner_normals[li].vector).normalized()
                 # Blender +Y is the ship nose. Flight coordinates use -Z forward, +Y up.
                 out.extend(struct.pack('<10f',pos.x,pos.z,-pos.y,normal.x,normal.z,-normal.y,*col,emit));count+=1
         ev.to_mesh_clear()
