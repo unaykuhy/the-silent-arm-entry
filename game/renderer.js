@@ -12,7 +12,9 @@ void main(){vec4 p=uModel*vec4(aPosition,1.);vPosition=p.xyz;vLocal=aPosition;
  vLight=vec3(.065,.09,.15)+diffuse*vec3(.94,1.08,1.28)+fill*vec3(.035,.07,.11);
  gl_Position=uVP*p;gl_PointSize=1.2+aEmission*2.3;}`;
 const FS={
- solid:`precision highp float;uniform vec3 uTint,uEye;varying vec3 vColor,vLight,vNormal,vPosition;varying float vEmission;
+ solid:`precision highp float;uniform vec3 uTint;varying vec3 vColor,vLight;varying float vEmission;
+ void main(){vec3 c=vColor*uTint*(vLight+vEmission*1.5);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
+ metal:`precision highp float;uniform vec3 uTint,uEye;varying vec3 vColor,vLight,vNormal,vPosition;varying float vEmission;
  void main(){vec3 N=normalize(vNormal),V=normalize(uEye-vPosition),L=normalize(vec3(-.65,.55,.65));float spec=pow(max(0.,dot(N,normalize(L+V))),44.);float rim=pow(1.-max(0.,dot(N,V)),4.);vec3 c=vColor*uTint*(vLight+vEmission*1.5)+spec*vec3(.48,.62,.8)+rim*vec3(.015,.045,.075);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
  planet:`precision highp float;uniform sampler2D uPlanetTex;varying vec3 vColor,vLight;
  void main(){vec4 t=texture2D(uPlanetTex,vColor.xy);vec3 c=t.rgb*(vLight+t.a*.9);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
@@ -24,7 +26,7 @@ const FS={
 
 export class Renderer{
  constructor(canvas){
-  this.canvas=canvas;this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true});
+  this.canvas=canvas;this.gl=canvas.getContext('webgl',{alpha:true,antialias:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!this.gl)throw new Error('A WebGL graphics context is required for the flight deck.');
   const g=this.gl,shader=(type,src)=>{const s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw new Error(g.getShaderInfoLog(s));return s;};
   this.programs={};for(const [name,fs]of Object.entries(FS)){
@@ -35,24 +37,60 @@ export class Renderer{
    this.programs[name]={program,uniform};
   }
   const debug=g.getExtension('WEBGL_debug_renderer_info');this.software=debug&&/SwiftShader|llvmpipe|software/i.test(g.getParameter(debug.UNMASKED_RENDERER_WEBGL));
-  this.meshes={};this.sphere=this.buffer(sphere(24,16));this.planet=this.buffer(sphere(64,40,false,true));this.rock=this.buffer(sphere(24,16,true));this.torus=this.buffer(torus());this.cube=this.buffer(box());
+  this.meshes={};this.rigs={};this.sphere=this.buffer(sphere(24,16));this.planet=this.buffer(sphere(64,40,false,true));this.rock=this.buffer(sphere(24,16,true));this.rockFar=this.buffer(sphere(16,10,true));this.torus=this.buffer(torus());this.cube=this.buffer(box());
   this.planetTextures=[0,1,2].map(k=>this.planetTexture(k));
   this.gold=this.buffer(torus(64,8,.045,[.63,.36,.10]));this.cyan=this.buffer(torus(64,8,.018,[.04,.65,.8],.7));
   const rng=random(34544190),stars=[];for(let i=0;i<1700;i++){const p=unit([rng()-.5,rng()-.5,rng()-.5]);stars.push(...mul(p,850+rng()*350),0,1,0,.55+rng()*.4,.70+rng()*.25,.90,rng()*.8);}this.stars=this.buffer(new Float32Array(stars));
-  this.asteroids=[];for(let i=0;i<45;i++)this.asteroids.push({p:[(rng()-.5)*190,(rng()-.5)*65,-15-rng()*195],s:1+rng()*4,a:rng()*6});
-  this.vp=transform();this.eye=[0,0,0];
+  this.asteroids=[];for(let i=0;i<45;i++){const p=[(rng()-.5)*190,(rng()-.5)*65,-15-rng()*195];if(Math.abs(p[0])<20&&p[2]>-65)p[0]+=(p[0]<0?-1:1)*24;this.asteroids.push({p,s:1+rng()*4,a:rng()*6});}
+  this.vp=transform();this.eye=[0,0,0];this.scale=this.software?.70:Math.min(devicePixelRatio,1.5);this.frameCount=0;this.frameTime=0;
+  // Static orbital architecture and debris are transformed once, not submitted object by object.
+  this.stationMeshes=[0,1,2].map(k=>this.bake(()=>this.station(k,0)));
+  this.rockMesh=this.bake(()=>{for(const a of this.asteroids)this.draw(a.p[2]<-75?this.rockFar:this.rock,transform(a.p,[a.s,a.s*.8,a.s*1.1],a.a,a.a*.3),3,[.28,.24,.19]);});
  }
- buffer(data){const g=this.gl,b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW);return{buffer:b,count:data.length/10};}
- async load(id){if(this.meshes[id])return;const r=await fetch('./assets/meshes/'+id+'.mesh.gz');if(!r.ok)throw new Error('Missing spacecraft geometry: '+id);const bytes=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();this.meshes[id]=this.buffer(new Float32Array(bytes));this.meshes[id].doubleSided=true;}
+ buffer(data){
+  const g=this.gl,b=g.createBuffer(),extension=g.getExtension('OES_element_index_uint');
+  if(!extension){g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW);return{buffer:b,count:data.length/10,data};}
+  const lookup=new Map(),vertices=[],indices=[];
+  for(let i=0;i<data.length;i+=10){const key=Array.from(data.subarray(i,i+10)).join(',' );let at=lookup.get(key);if(at===undefined){at=vertices.length/10;lookup.set(key,at);for(let j=0;j<10;j++)vertices.push(data[i+j]);}indices.push(at);}
+  g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(vertices),g.STATIC_DRAW);
+  const index=g.createBuffer();g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,index);g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint32Array(indices),g.STATIC_DRAW);
+  return{buffer:b,index,count:indices.length,vertexCount:vertices.length/10,data};
+ }
+ bake(build){
+  this.collect=[];build();const mesh=this.buffer(new Float32Array(this.collect));mesh.doubleSided=true;this.collect=null;return mesh;
+ }
+ adapt(seconds){if(!this.software)return;this.frameCount++;this.frameTime+=seconds;if(this.frameCount<24)return;const mean=this.frameTime/this.frameCount;if(mean>.055)this.scale=Math.max(.50,this.scale-.05);else if(mean<.030)this.scale=Math.min(.85,this.scale+.025);this.frameCount=0;this.frameTime=0;}
+ async geometry(id){if(this.meshes[id])return this.meshes[id];const r=await fetch('./assets/meshes/'+id+'.mesh.gz');if(!r.ok)throw new Error('Missing spacecraft geometry: '+id);const bytes=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();const mesh=this.buffer(new Float32Array(bytes));mesh.doubleSided=true;mesh.metal=true;this.meshes[id]=mesh;return mesh;}
+ async load(id){
+  if(this.meshes[id])return;
+  if(!id.endsWith('-rover')){await this.geometry(id);return;}
+  const name=id.replace('-rover',''),parts=[];
+  const body=await this.geometry(name+'-body');this.meshes[id]=body;
+  if(name==='strider')for(let i=0;i<6;i++)parts.push({mesh:await this.geometry(name+'-leg-'+i),p:[(i<3?-1:1)*.67,.76,-[-.85,0,.85][i%3]],kind:'leg',phase:(i%3+(i<3?0:1))%2*Math.PI});
+  if(name==='burrower'){
+   for(let i=0;i<10;i++)parts.push({mesh:await this.geometry(name+'-wheel-'+i),p:[(i<5?-1:1)*1.14,.34,1-(i%5)*.5],kind:'wheel'});
+   parts.push({mesh:await this.geometry(name+'-drill'),p:[0,.66,-1.7],kind:'drill'});
+  }
+  this.rigs[id]={body,parts,name};
+ }
+ rover(s,time){
+  const rig=this.rigs[s.rover];if(!rig)return;
+  const base=transform(s.p,[.75,.75,.75],s.yaw,s.pitch,rig.name==='skimmer'?s.bank:0);this.draw(rig.body,base);
+  for(const part of rig.parts){const moving=Math.min(1,Math.abs(s.speed)),angle=part.kind==='leg'?Math.sin((s.roverPhase||0)+part.phase)*.28*moving:part.kind==='wheel'?-(s.roverPhase||0)*3:0,roll=part.kind==='drill'&&s.roverSample>0?time*18:0;
+   this.draw(part.mesh,multiply(base,transform(part.p,[1,1,1],0,angle,roll)));
+  }
+  if(rig.name==='skimmer')for(const side of [-1,1])for(const z of [-.8,.8])this.draw(this.cyan,multiply(base,transform([side*1.05,.08,z],[.34,.34,.34],0,Math.PI/2)));
+ }
  draw(mesh,m,mode=0,tint=[1,1,1],kind=0,points=false){
   const g=this.gl;if(!mesh)return;
+  if(this.collect){const d=mesh.data;for(let i=0;i<d.length;i+=10){const p=[d[i],d[i+1],d[i+2]],n=[d[i+3],d[i+4],d[i+5]],np=[0,0,0],nn=[0,0,0];for(let r=0;r<3;r++){np[r]=m[12+r];for(let k=0;k<3;k++){np[r]+=m[k*4+r]*p[k];const q=m[k*4]**2+m[k*4+1]**2+m[k*4+2]**2;nn[r]+=m[k*4+r]*n[k]/q;}}this.collect.push(...np,...unit(nn),d[i+6]*tint[0],d[i+7]*tint[1],d[i+8]*tint[2],d[i+9]);}return;}
   if(mesh.doubleSided||mesh===this.cube)g.disable(g.CULL_FACE);else g.enable(g.CULL_FACE);
-  const material=this.programs[mode===1?'planet':mode===2?'atmosphere':mode===4?'stars':'solid'],u=material.uniform;
+  const material=this.programs[mode===1?'planet':mode===2?'atmosphere':mode===4?'stars':mesh.metal?'metal':'solid'],u=material.uniform;
   g.useProgram(material.program);g.uniformMatrix4fv(u.VP,false,this.vp);g.uniform3fv(u.Eye,this.eye);
   g.bindBuffer(g.ARRAY_BUFFER,mesh.buffer);const sizes=[3,3,3,1],off=[0,12,24,36];for(let i=0;i<4;i++){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,sizes[i],g.FLOAT,false,40,off[i]);}
   g.uniformMatrix4fv(u.Model,false,m);const n=new Float32Array(9);for(let c=0;c<3;c++){const q=m[c*4]**2+m[c*4+1]**2+m[c*4+2]**2;for(let r=0;r<3;r++)n[c*3+r]=m[c*4+r]/q;}g.uniformMatrix3fv(u.Normal,false,n);
   if(mode===1){g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.planetTextures[kind]);}
-  g.uniform3fv(u.Tint,tint);g.drawArrays(points?g.POINTS:g.TRIANGLES,0,mesh.count);
+  g.uniform3fv(u.Tint,tint);if(points)g.drawArrays(g.POINTS,0,mesh.vertexCount||mesh.count);else if(mesh.index){g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,mesh.index);g.drawElements(g.TRIANGLES,mesh.count,g.UNSIGNED_INT,0);}else g.drawArrays(g.TRIANGLES,0,mesh.count);
  }
  planetTexture(kind){
   const g=this.gl,w=512,h=256,data=new Uint8Array(w*h*4),smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
@@ -90,7 +128,7 @@ export class Renderer{
   for(let i=0;i<12;i++){const a=i*Math.PI/6;this.draw(this.sphere,transform([2+Math.cos(a)*12,-6.4,-44+Math.sin(a)*12],[.16,.16,.16]),0,[.1,.8,.9]);}
  }
  render(s,time){
-  const g=this.gl,c=this.canvas,dpr=this.software ? .75 : Math.min(devicePixelRatio,1.5),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.enable(g.DEPTH_TEST);g.enable(g.CULL_FACE);g.cullFace(g.BACK);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+  const g=this.gl,c=this.canvas,dpr=this.scale,w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.enable(g.DEPTH_TEST);g.enable(g.CULL_FACE);g.cullFace(g.BACK);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
   const f=[-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch)];
   const off=s.roving?[6,5,10]:[5,5.7,13];const cs=Math.cos(s.yaw),sn=Math.sin(s.yaw);
   this.eye=add(s.p,[off[0]*cs+off[2]*sn,off[1],-off[0]*sn+off[2]*cs]);
@@ -101,15 +139,15 @@ export class Renderer{
   g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE);g.depthMask(false);this.draw(this.planet,transform(pp,[r*1.025,r*1.025,r*1.025]),2,s.system===0?[1,.3,.06]:s.system===1?[.05,.6,.9]:[.7,.6,.25]);g.depthMask(true);g.disable(g.BLEND);
   this.draw(this.sphere,transform([42,30,-190],[8,8,8]),3,[.38,.42,.47]);
   this.draw(this.sphere,transform([22,13,-110],[3.4,3.4,3.4]),3,[.30,.35,.43]);
-  for(const a of this.asteroids)this.draw(this.rock,transform(a.p,[a.s,a.s*.8,a.s*1.1],a.a+time*.008,a.a*.3),3,[.28,.24,.19]);
-  this.station(s.system,time);
+  this.draw(this.rockMesh,transform());
+  this.draw(this.stationMeshes[s.system],transform());
   for(const [i,p]of [[0,[-14,-1,-10]],[1,[17,3,-29]],[2,[-8,-3,-64]]])if(!s.salvaged.includes(s.system+':'+i)){
    this.draw(this.cube,transform(p,[.7,.7,1.2],time*.2,.2),0,[.49,.33,.11]);this.draw(this.cyan,transform(p,[1,1,1],time*.3),0,[1,1,1]);
   }
   const id=s.roving?s.rover:s.ship;
   // A rover sortie leaves its carrier visibly berthed on the magnetic survey deck.
   if(s.roving)this.draw(this.meshes[s.ship],transform([-4,-5.65,-42],[.85,.85,.85],.25),0,[1,1,1]);
-  this.draw(this.meshes[id],transform(s.p,s.roving?[.75,.75,.75]:[1,1,1],s.yaw,s.roving?0:s.pitch,s.bank),0,[1,1,1]);
+  if(s.roving)this.rover(s,time);else this.draw(this.meshes[id],transform(s.p,[1,1,1],s.yaw,s.pitch,s.bank),0,[1,1,1]);
   if(!s.roving&&Math.abs(s.speed)>1){
    for(const side of [-1,1]){const exhaust=[side*1.2,0,3.0];const pos=add(s.p,[exhaust[0]*cs+exhaust[2]*sn,-.1,-exhaust[0]*sn+exhaust[2]*cs]);this.draw(this.sphere,transform(pos,[.18,.18,.5+Math.abs(s.speed)*.055],s.yaw),0,[.025,.55,1]);}
   }

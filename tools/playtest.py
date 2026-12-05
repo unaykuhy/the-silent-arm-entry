@@ -14,11 +14,17 @@ def play():
   browser=p.chromium.launch(executable_path=CHROME,headless=True,args=['--no-sandbox','--enable-unsafe-swiftshader'])
   page=browser.new_page(viewport={'width':1280,'height':720},device_scale_factor=1)
   errors=[];external=[]
-  page.on('pageerror',lambda e:errors.append(str(e)))
+  page.on('pageerror',lambda e:(errors.append(str(e)),print('BROWSER_ERROR',str(e),flush=True)))
   page.on('request',lambda r:external.append(r.url) if not r.url.startswith(URL) and not r.url.startswith('data:') else None)
   page.on('console',lambda m:errors.append(m.text) if m.type=='error' else None)
   def click(action):page.locator('[data-action="'+action+'"]').last.click()
-  def wait_text(selector,text,timeout=60000):page.wait_for_function('([s,t])=>document.querySelector(s)?.textContent.includes(t)',arg=[selector,text],timeout=timeout)
+  def wait_text(selector,text,timeout=60000):
+   try:page.wait_for_function('([s,t])=>document.querySelector(s)?.textContent.includes(t)',arg=[selector,text],timeout=timeout)
+   except Exception:
+    print('WAIT_FAILED',selector,text,page.locator('#vessel').inner_text(),page.locator('#flightMode').inner_text(),errors,flush=True)
+    page.screenshot(path='/var/tmp/silent-arm-playtest-failure.jpg',type='jpeg',quality=85)
+    print('RECORDER',page.evaluate("localStorage.getItem('silent-arm-flight-v1')"),flush=True)
+    raise
   def distance():return int(re.search(r'/ (\d+) m',page.locator('#distance').inner_text()).group(1))
   def until_distance(n,timeout=90):
    end=time.monotonic()+timeout
@@ -41,7 +47,7 @@ def play():
    if distance()>165:page.keyboard.press('c');until_distance(160)
    page.keyboard.press('e');wait_text('#overlay','Welcome back')
   def jump(i):
-   click('atlas');page.locator('[data-world="'+str(i)+'"]').click();page.locator('[data-jump="'+str(i)+'"]').click();wait_text('#systemName',['Kilnmoon','Lowlight Deep','Dawnline'][i])
+   click('atlas');page.locator('[data-world="'+str(i)+'"]').click();page.locator('[data-jump="'+str(i)+'"]').click();wait_text('#systemName',['Kilnmoon','Lowlight Deep','Dawnline'][i]);assert page.locator('nav [data-action="flight"]').evaluate("b=>b.classList.contains('nav-active')")
   page.goto(URL,wait_until='networkidle');page.locator('#start').click();wait_text('#missionTask','coolant')
   assert page.locator('#titleScreen').get_attribute('class')=='hidden'
   page.keyboard.press('f');wait_text('#toast','One free repair')

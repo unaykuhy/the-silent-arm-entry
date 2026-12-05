@@ -8,3 +8,5 @@
 .atlas-node b{font-size:18px;font-weight:bold;color:#fff0c9}.atlas-node small{font-size:8px;color:#c1d9e5}.atlas-ship span{font-size:10px}.atlas-node img{width:125px}.atlas-legend{font-size:9px}.hangar-panel .fleet-card>img{object-fit:contain}
 
 .atlas-ship{transform:translate(13px,35px)}
+
+.title-bottom img{position:absolute;right:67px;top:143px;height:460px;width:315px;object-fit:contain}.title-bottom p{margin-left:0}
