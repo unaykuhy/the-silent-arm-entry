@@ -22,6 +22,7 @@ def capsule(name,a,b,width,mat,flatten=1):
 def curve(name,points,r,mat):
     data=bpy.data.curves.new(name,'CURVE');data.dimensions='3D'
     data.resolution_u=16;data.bevel_depth=r;data.bevel_resolution=5
+    data.use_fill_caps=True
     sp=data.splines.new('BEZIER');sp.bezier_points.add(len(points)-1)
     for p,co in zip(sp.bezier_points,points):
         p.co=co;p.handle_left_type='AUTO';p.handle_right_type='AUTO'
@@ -33,7 +34,8 @@ def production(w,h,transparent=True,samples=12):
     setup(w,h,transparent,samples)
     sc=bpy.context.scene
     sc.cycles.max_bounces=3;sc.cycles.glossy_bounces=2
-    sc.render.image_settings.compression=90
+    sc.render.image_settings.compression=65
+    sc.use_nodes=False
     sc.render.film_transparent=transparent
     bpy.context.preferences.filepaths.save_version=0
 

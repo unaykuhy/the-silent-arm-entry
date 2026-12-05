@@ -68,6 +68,17 @@ Session two must use the supplied, unchanged starter-kit `vendor/makefun-game.ts
 
 ### Reproduce the artwork
 
+Session two corrections are authored in `blender/revision.py`, `revise_worlds.py`,
+`revise_people.py`, `revise_life.py`, `revise_sites.py`, `revise_fleet.py`, and
+`revise_space.py`. These scripts supersede the corresponding session one render
+entry points. Run them with Blender's background mode using the command below,
+substituting the desired script. `revise_people.py -- cockpit` renders the seated
+pilot. Each revised PNG retains its existing asset path and has an editable
+`.blend` scene. Planet sizes use a common camera scale; geography and orbital
+systems are authored separately for each world. Faces have independent anatomy,
+ages, hair designs, and complete arms and hands. Native life and colony terrain
+use smooth sculpted surfaces. No external models or textures are used.
+
 Run a script from the repository root with Blender's background mode, for example:
 
 ```sh
