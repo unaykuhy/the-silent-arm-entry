@@ -1,0 +1,119 @@
+import {add,sub,mul,unit,multiply,perspective,lookAt,transform,project,random} from './math.js';
+
+const VS=`precision highp float;
+attribute vec3 aPosition,aNormal,aColor; attribute float aEmission;
+uniform mat4 uModel,uVP;uniform mat3 uNormal;uniform float uMode;
+varying vec3 vNormal,vPosition,vLocal,vColor,vLight;varying float vEmission;
+void main(){vec4 p=uModel*vec4(aPosition,1.);vPosition=p.xyz;vLocal=aPosition;
+ vNormal=normalize(uNormal*aNormal);vColor=aColor;vEmission=aEmission;
+ float diffuse=max(0.,dot(vNormal,normalize(vec3(-.65,.55,.65))));float fill=max(0.,dot(vNormal,normalize(vec3(.7,.1,-.6))));
+ vLight=vec3(.20,.27,.38)+diffuse*vec3(1.1,1.,.82)+fill*vec3(.09,.18,.28);
+ gl_Position=uVP*p;gl_PointSize=1.2+aEmission*2.3;}`;
+const FS=`precision highp float;
+uniform vec3 uEye,uTint;uniform float uMode,uKind,uTime;uniform sampler2D uPlanetTex;
+varying vec3 vNormal,vPosition,vLocal,vColor,vLight;varying float vEmission;
+void main(){
+ if(uMode>3.5){if(length(gl_PointCoord-.5)>.5)discard;gl_FragColor=vec4(vColor*(.65+vEmission),1.);return;}
+ vec3 N=normalize(vNormal),V=normalize(uEye-vPosition),L=normalize(vec3(-.65,.55,.65));
+ vec3 col=vColor*uTint;float emission=vEmission;
+ if(uMode>.5&&uMode<1.5){
+  vec3 p=normalize(vLocal);vec2 uv=vec2(atan(p.z,p.x)/6.283185+.5,asin(p.y)/3.141593+.5);
+  vec4 sampleColor=texture2D(uPlanetTex,uv);col=sampleColor.rgb;emission=sampleColor.a*.6;
+ }
+ if(uMode>1.5&&uMode<2.5){float rim=pow(1.-max(0.,dot(N,V)),3.);gl_FragColor=vec4(uTint*rim*.65,rim*.40);return;}
+ vec3 c=col*vLight+col*emission*1.5;
+ gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);
+}`;
+
+export class Renderer{
+ constructor(canvas){
+  this.canvas=canvas;this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true});
+  if(!this.gl)throw new Error('A WebGL graphics context is required for the flight deck.');
+  const g=this.gl,shader=(type,src)=>{const s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw new Error(g.getShaderInfoLog(s));return s;};
+  this.program=g.createProgram();g.attachShader(this.program,shader(g.VERTEX_SHADER,VS));g.attachShader(this.program,shader(g.FRAGMENT_SHADER,FS));g.linkProgram(this.program);if(!g.getProgramParameter(this.program,g.LINK_STATUS))throw new Error(g.getProgramInfoLog(this.program));
+  g.useProgram(this.program);this.uniform={};for(const n of ['Model','VP','Normal','Eye','Tint','Mode','Kind','Time'])this.uniform[n]=g.getUniformLocation(this.program,'u'+n);
+  this.attr=['Position','Normal','Color','Emission'].map(n=>g.getAttribLocation(this.program,'a'+n));
+  const debug=g.getExtension('WEBGL_debug_renderer_info');this.software=debug&&/SwiftShader|llvmpipe|software/i.test(g.getParameter(debug.UNMASKED_RENDERER_WEBGL));
+  this.meshes={};this.sphere=this.buffer(sphere(24,16));this.planet=this.buffer(sphere(64,40));this.rock=this.buffer(sphere(24,16,true));this.torus=this.buffer(torus());this.cube=this.buffer(box());
+  this.planetTextures=[0,1,2].map(k=>this.planetTexture(k));
+  this.gold=this.buffer(torus(64,8,.045,[.63,.36,.10]));this.cyan=this.buffer(torus(64,8,.018,[.04,.65,.8],.7));
+  const rng=random(34544190),stars=[];for(let i=0;i<1700;i++){const p=unit([rng()-.5,rng()-.5,rng()-.5]);stars.push(...mul(p,850+rng()*350),0,1,0,.55+rng()*.4,.70+rng()*.25,.90,rng()*.8);}this.stars=this.buffer(new Float32Array(stars));
+  this.asteroids=[];for(let i=0;i<45;i++)this.asteroids.push({p:[(rng()-.5)*190,(rng()-.5)*65,-15-rng()*195],s:1+rng()*4,a:rng()*6});
+  this.vp=transform();this.eye=[0,0,0];
+ }
+ buffer(data){const g=this.gl,b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW);return{buffer:b,count:data.length/10};}
+ async load(id){if(this.meshes[id])return;const r=await fetch('./assets/meshes/'+id+'.mesh.gz');if(!r.ok)throw new Error('Missing spacecraft geometry: '+id);const bytes=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();this.meshes[id]=this.buffer(new Float32Array(bytes));this.meshes[id].doubleSided=true;}
+ draw(mesh,m,mode=0,tint=[1,1,1],kind=0,points=false){
+  const g=this.gl;if(!mesh)return;
+  if(mesh.doubleSided||mesh===this.cube)g.disable(g.CULL_FACE);else g.enable(g.CULL_FACE);
+  g.bindBuffer(g.ARRAY_BUFFER,mesh.buffer);const sizes=[3,3,3,1],off=[0,12,24,36];for(let i=0;i<4;i++){g.enableVertexAttribArray(this.attr[i]);g.vertexAttribPointer(this.attr[i],sizes[i],g.FLOAT,false,40,off[i]);}
+  g.uniformMatrix4fv(this.uniform.Model,false,m);const n=new Float32Array(9);for(let c=0;c<3;c++){const q=m[c*4]**2+m[c*4+1]**2+m[c*4+2]**2;for(let r=0;r<3;r++)n[c*3+r]=m[c*4+r]/q;}g.uniformMatrix3fv(this.uniform.Normal,false,n);
+  if(mode===1){g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.planetTextures[kind]);}
+  g.uniform3fv(this.uniform.Tint,tint);g.uniform1f(this.uniform.Mode,mode);g.uniform1f(this.uniform.Kind,kind);g.drawArrays(points?g.POINTS:g.TRIANGLES,0,mesh.count);
+ }
+ planetTexture(kind){
+  const g=this.gl,w=512,h=256,data=new Uint8Array(w*h*4),smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+  const noise=(x,y,z)=>{const a=Math.floor(x),b=Math.floor(y),c=Math.floor(z),f=[x-a,y-b,z-c].map(t=>t*t*(3-2*t));const hash=(x,y,z)=>{let n=Math.imul(x,374761393)+Math.imul(y,668265263)+Math.imul(z,2147483647);n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295;};let n=0;for(let i=0;i<2;i++)for(let j=0;j<2;j++)for(let k=0;k<2;k++)n+=hash(a+i,b+j,c+k)*(i?f[0]:1-f[0])*(j?f[1]:1-f[1])*(k?f[2]:1-f[2]);return n;};
+  const fbm=(x,y,z)=>noise(x,y,z)*.55+noise(x*2.03,y*2.03,z*2.03)*.28+noise(x*4.17,y*4.17,z*4.17)*.17;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+   const u=i/w*Math.PI*2-Math.PI,v=j/(h-1)*Math.PI-Math.PI/2,x=Math.cos(v)*Math.cos(u),y=Math.sin(v),z=Math.cos(v)*Math.sin(u),n=fbm(x*7+kind*17,y*7,z*7),detail=noise(x*35,y*35,z*35);let col,emit=0;
+   if(kind===0){const fissure=1-smooth(.009,.032,Math.abs(n-.51));col=[.065+detail*.12+fissure*.9,.035+detail*.065+fissure*.24,.023+detail*.035+fissure*.015];emit=fissure;}
+   else if(kind===1){const ice=smooth(.38,.60,n),f=1-smooth(.008,.027,Math.abs(fbm(x*14,y*14,z*14)-.5));col=[.012+ice*.39+f*.025,.07+ice*.6+f*.12,.13+ice*.6+f*.17];}
+   else{const cloud=smooth(.54,.69,fbm(x*11,y*11,z*11));col=[.20+n*.48,.12+n*.41,.035+n*.23].map((c,k)=>c*(1-cloud*.75)+[.72,.73,.68][k]*cloud*.75);}
+   const at=(j*w+i)*4;for(let k=0;k<3;k++)data[at+k]=Math.min(255,col[k]*255);data[at+3]=emit*255;
+  }
+  const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,w,h,0,g.RGBA,g.UNSIGNED_BYTE,data);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);return t;
+ }
+ station(system,time){
+  const p=[2,0,-40],g=this.gl;
+  this.draw(this.torus,transform(p,[6,6,6],0,.15),0,[.36,.39,.45]);
+  this.draw(this.gold,transform(p,[5.8,5.8,5.8],0,.15));
+  this.draw(this.cyan,transform([2,0,-39.6],[5.5,5.5,5.5],0,.15));
+  if(system===0){
+   for(let i=0;i<3;i++){
+    const x=-6+i*6;this.draw(this.sphere,transform([x,4,-44],[2,3,2]),0,[.27,.23,.18]);
+    this.draw(this.gold,transform([x,4,-44],[2.2,2.2,2.2],0,Math.PI/2));
+    for(let k=0;k<3;k++)this.draw(this.cube,transform([x,4,-44+k*2],[.22,.22,4]),0,[.35,.23,.09]);
+   }
+   for(const s of [-1,1]){this.draw(this.cube,transform([2+s*8,1,-43],[7,.18,3]),0,[.035,.10,.17]);for(let i=0;i<8;i++)this.draw(this.cube,transform([2+s*8-3+i*.8,1.12,-43],[.025,.03,3]),0,[.5,.3,.1]);}
+  }else if(system===1){
+   for(let i=0;i<4;i++){const a=i*Math.PI/2;this.draw(this.rock,transform([2+Math.cos(a)*8,Math.sin(a)*6,-47],[3.5,2.5,4],a,.1),3,[.06,.15,.20]);this.draw(this.sphere,transform([2+Math.cos(a)*6,Math.sin(a)*4,-43],[1.8,1.2,1.8]),0,[.27,.50,.58]);this.draw(this.cyan,transform([2+Math.cos(a)*6,Math.sin(a)*4,-41],[.7,.7,.7]));}
+  }else{
+   this.draw(this.sphere,transform([2,5,-45],[3.8,3.8,3.8]),0,[.65,.63,.52]);
+   for(let i=0;i<5;i++){const a=i*Math.PI*2/5;const q=[2+Math.cos(a)*9,4+Math.sin(a)*8,-47];this.draw(this.sphere,transform(q,[2.8,2.8,.15],Math.sin(time*.08)*.1,.2),0,[.08,.30,.38]);this.draw(this.gold,transform(q,[2.9,2.9,2.9]));this.draw(this.cube,transform([q[0],q[1]/2,-47],[.15,Math.abs(q[1])+2,.15]),0,[.5,.34,.13]);}
+  }
+  // Permanent orbital rover deck and navigation lamps.
+  this.draw(this.sphere,transform([2,-7,-44],[14,.65,14]),0,[.10,.16,.20]);
+  for(let i=0;i<12;i++){const a=i*Math.PI/6;this.draw(this.sphere,transform([2+Math.cos(a)*12,-6.4,-44+Math.sin(a)*12],[.16,.16,.16]),0,[.1,.8,.9]);}
+ }
+ render(s,time){
+  const g=this.gl,c=this.canvas,dpr=this.software?.75:Math.min(devicePixelRatio,1.5),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.enable(g.DEPTH_TEST);g.enable(g.CULL_FACE);g.cullFace(g.BACK);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);g.useProgram(this.program);
+  const f=[-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch)];
+  const off=s.roving?[6,5,10]:[5,5.7,13];const cs=Math.cos(s.yaw),sn=Math.sin(s.yaw);
+  this.eye=add(s.p,[off[0]*cs+off[2]*sn,off[1],-off[0]*sn+off[2]*cs]);
+  const aim=add(s.p,mul(f,s.roving?4:13));this.vp=multiply(perspective(.91,w/h),lookAt(this.eye,aim));
+  g.uniformMatrix4fv(this.uniform.VP,false,this.vp);g.uniform3fv(this.uniform.Eye,this.eye);g.uniform1f(this.uniform.Time,time);
+  this.draw(this.stars,transform(mul(s.p,.90)),4,[1,1,1],0,true);
+  const pp=s.system===0?[-37,20,-127]:s.system===1?[-48,26,-158]:[-55,24,-175],r=[31,46,57][s.system];
+  this.draw(this.planet,transform(pp,[r,r,r],time*.008),1,[1,1,1],s.system);
+  g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE);g.depthMask(false);this.draw(this.planet,transform(pp,[r*1.025,r*1.025,r*1.025]),2,s.system===0?[1,.3,.06]:s.system===1?[.05,.6,.9]:[.7,.6,.25]);g.depthMask(true);g.disable(g.BLEND);
+  this.draw(this.sphere,transform([42,30,-190],[8,8,8]),3,[.38,.42,.47]);
+  for(const a of this.asteroids)this.draw(this.rock,transform(a.p,[a.s,a.s*.8,a.s*1.1],a.a+time*.008,a.a*.3),3,[.28,.24,.19]);
+  this.station(s.system,time);
+  for(const [i,p]of [[0,[-14,-1,-10]],[1,[17,3,-29]],[2,[-8,-3,-64]]])if(!s.salvaged.includes(s.system+':'+i)){
+   this.draw(this.cube,transform(p,[.7,.7,1.2],time*.2,.2),0,[.49,.33,.11]);this.draw(this.cyan,transform(p,[1,1,1],time*.3),0,[1,1,1]);
+  }
+  const id=s.roving?s.rover:s.ship;
+  this.draw(this.meshes[id],transform(s.p,s.roving?[.75,.75,.75]:[1,1,1],s.yaw,s.roving?0:s.pitch,s.bank),0,[1,1,1]);
+  if(!s.roving&&Math.abs(s.speed)>1){
+   for(const side of [-1,1]){const exhaust=[side*1.2,0,3.0];const pos=add(s.p,[exhaust[0]*cs+exhaust[2]*sn,-.1,-exhaust[0]*sn+exhaust[2]*cs]);this.draw(this.sphere,transform(pos,[.18,.18,.5+Math.abs(s.speed)*.055],s.yaw),0,[.025,.55,1]);}
+  }
+  return{station:this.screen([2,0,-38]),signal:this.screen([-7,5,-44]),planet:this.screen(add(pp,[0,r*.2,0]))};
+ }
+ screen(p){return project(p,this.vp,this.canvas.clientWidth,this.canvas.clientHeight);}
+}
+
+// Smooth meshes retain surface normals and curvature. Rock displacement is continuous.
+function sphere(nx=72,ny=44,rough=false){const a=[],rng=random(31);const point=(u,v)=>{const p=[Math.sin(v)*Math.cos(u),Math.cos(v),Math.sin(v)*Math.sin(u)];const d=rough?1+.09*Math.sin(p[0]*7+p[1]*4)+.06*Math.cos(p[2]*11-p[1]*3)+.04*Math.sin(p[0]*19+p[2]*9):1;return{p:mul(p,d),n:p};};for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const u=i/nx*Math.PI*2,v=j/ny*Math.PI;const p=[point(u,v),point(u+Math.PI*2/nx,v),point(u+Math.PI*2/nx,v+Math.PI/ny),point(u,v+Math.PI/ny)];for(const k of [0,1,2,0,2,3])a.push(...p[k].p,...p[k].n,.6,.64,.68,0);}return new Float32Array(a);}
+function torus(n=64,m=10,tube=.075,col=[.24,.32,.4],emit=0){const a=[];const point=(u,v)=>({p:[(1+tube*Math.cos(v))*Math.cos(u),(1+tube*Math.cos(v))*Math.sin(u),tube*Math.sin(v)],n:[Math.cos(v)*Math.cos(u),Math.cos(v)*Math.sin(u),Math.sin(v)]});for(let i=0;i<n;i++)for(let j=0;j<m;j++){const u=i/n*Math.PI*2,v=j/m*Math.PI*2,p=[point(u,v),point(u+Math.PI*2/n,v),point(u+Math.PI*2/n,v+Math.PI*2/m),point(u,v+Math.PI*2/m)];for(const k of [0,1,2,0,2,3])a.push(...p[k].p,...p[k].n,...col,emit);}return new Float32Array(a);}
+function box(){const a=[];for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){const n=[0,0,0];n[axis]=sign;const p=[];for(const [u,v]of [[-1,-1],[1,-1],[1,1],[-1,1]]){const q=[0,0,0];q[axis]=sign*.5;q[(axis+1)%3]=u*.5;q[(axis+2)%3]=v*.5;p.push(q);}for(const k of [0,1,2,0,2,3])a.push(...p[k],...n,.62,.66,.7,0);}return new Float32Array(a);}
