@@ -242,7 +242,7 @@ def native_portrait(name):
     cylinder('Fragment of home',(0,0,-.13),2.1,.25,rock,vertices=64)
     if name in ['kelana','lowlight']:
         ring('Native tidal luminescence',(0,0,.02),1.6,.025,p['cyan'])
-    setup(800,800,True,16)
+    setup(640,640,True,6)
     light('Native soft lantern',(-4,-5,7),1000,(1,.7,.4),5)
     light('Native home light',(3,2,4),1200,WORLDS[name][3],4)
     camera((4,-9,4),(0,0,1),6.4 if name=='kelana' else 4.9)
