@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 
 const here=fileURLToPath(new URL('.',import.meta.url));
-const out=resolve(process.env.MAKEFUN_OUTPUT_DIR||'/output');
+const out=resolve(here,process.env.MAKEFUN_OUTPUT_DIR||'/output');
 if(out===resolve(here)||out.startsWith(resolve(here)+'/'))throw new Error('Output must be outside the source repository.');
 const shots=readdirSync(join(here,'screenshots')).filter(x=>!x.startsWith('.')).sort();
 if(shots.length<3||shots.length>4)throw new Error('Three or four actual gameplay screenshots are required.');

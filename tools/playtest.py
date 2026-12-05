@@ -11,7 +11,7 @@ SHOTS.mkdir(exist_ok=True)
 
 def play():
  with sync_playwright() as p:
-  browser=p.chromium.launch(executable_path=CHROME,headless=True,args=['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader'])
+  browser=p.chromium.launch(executable_path=CHROME,headless=True,args=['--no-sandbox','--enable-unsafe-swiftshader'])
   page=browser.new_page(viewport={'width':1280,'height':720},device_scale_factor=1)
   errors=[];external=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -43,6 +43,8 @@ def play():
    click('atlas');page.locator('[data-world="'+str(i)+'"]').click();page.locator('[data-jump="'+str(i)+'"]').click();wait_text('#systemName',['Kilnmoon','Lowlight Deep','Dawnline'][i])
   page.goto(URL,wait_until='networkidle');page.locator('#start').click();wait_text('#missionTask','coolant')
   assert page.locator('#titleScreen').get_attribute('class')=='hidden'
+  page.keyboard.press('f');wait_text('#toast','One free repair')
+  page.keyboard.press('f');wait_text('#toast','used this voyage')
   page.keyboard.press('c');until_distance(330)
   page.keyboard.press('r');wait_text('#scanState','CATALOGUED')
   page.keyboard.press('r');page.wait_for_timeout(600)
@@ -71,13 +73,19 @@ def play():
   page.keyboard.press('e');wait_text('#overlay','Welcome back');click('deploy');wait_text('#flightMode','ROVER')
   page.keyboard.down('w');page.wait_for_timeout(800);page.keyboard.up('w');page.keyboard.press('r');page.wait_for_timeout(500)
   shot('04-orbital-rover-survey.jpg')
+  page.reload(wait_until='networkidle');page.locator('[data-action="continue"]').click();wait_text('#flightMode','ROVER')
   page.keyboard.press('e');wait_text('#vessel','ARGUS')
+  for rover in ['skimmer','burrower']:
+   page.keyboard.press('e');wait_text('#overlay','Welcome back');click('hangar')
+   page.locator('[data-rover="'+rover+'"]').click();click('close')
+   page.keyboard.press('e');wait_text('#overlay','Welcome back');click('deploy');wait_text('#vessel',rover.upper())
+   page.keyboard.press('e');wait_text('#vessel','ARGUS')
   page.keyboard.press('Escape');wait_text('#overlay','paused');click('close')
   page.reload(wait_until='networkidle');page.locator('[data-action="continue"]').click();wait_text('#relays','3 / 3');wait_text('#vessel','ARGUS')
   assert not external,'External requests: '+str(external)
   assert not errors,'Browser errors: '+str(errors)
   assert page.evaluate("document.querySelector('#space').getContext('webgl').getError()") == 0
-  print('PASS Dawnline mismatch and solution, ending, four ships, rover, pause, save/resume, zero external requests, zero browser/WebGL errors',flush=True)
+  print('PASS Dawnline mismatch and solution, ending, four ships, three rovers, pause, ship/rover save/resume, zero external requests, zero browser/WebGL errors',flush=True)
   browser.close()
 
 if __name__=='__main__':play()

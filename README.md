@@ -4,9 +4,25 @@
 
 Forty years after the Silence severed every long-range signal between the ten human colonies of the Lantern Arm, KIAN takes his patched skiff, Wren, into the dark. He is a 29-year-old male Wayfinder and former cartographer who lost his family when the Silence fell. Quiet, stubborn, and warm in his private logs, he charts a route between people who have forgotten how to hear one another.
 
-## Session one: Blender art production
+## Play the Tier 1 build
 
-All visual assets are authored in this repository with Blender 4.5.0 Python scripts. The visual direction is **Cartographer's Night**: ink-blue space, lantern-gold instruments, parchment logs, detailed spacecraft, luminous worlds, and readable silhouettes. This session produces art, not game code or submission screenshots. The eventual game uses a 3D chase camera, keyboard and mouse, and static offline browser delivery. Audio will be synthesized with Web Audio in session two.
+An offline 3D chase-camera exploration game with three playable colony orbits: Kilnmoon, Lowlight Deep, and Dawnline. Deliver the coolant, scan native signals, align the two photon relays, and choose what the first constellation becomes. Wren, Squall, Anvil, and Argus retain their locked fleet ratings. The ten-colony atlas, all twenty inhabitants, the remaining fleet, and three rovers are accessible through the onboard archives and hangar.
+
+From any working directory, run Node 22 with the absolute path to `serve.ts`, then open `http://127.0.0.1:4173`. The game makes no external requests and uses an original WebGL renderer with no third-party libraries. A WebGL-capable browser is required.
+
+```sh
+node /absolute/path/to/the-silent-arm/serve.ts
+```
+
+W/S thrust and brake; A/D yaw; arrow keys pitch or yaw; Space/Ctrl translate vertically; Shift boosts. R scans, C couples an airlock approach, E docks, X salvages nearby orbital canisters, and F uses the current ship's ability. M opens the atlas, H the hangar, J the discovery codex, and Escape pauses. Dock to service resources, exchange ore, certify ships, or deploy the selected rover. The flight recorder saves locally; Continue restores it.
+
+Build the static package with `MAKEFUN_OUTPUT_DIR=/absolute/output/path node /absolute/path/to/the-silent-arm/main.ts`. The packager resolves source paths from its own location, uses only Node standard libraries, validates delivery caps, and writes the game, four actual gameplay captures, and canonical dossier outside this checkout.
+
+`tools/playtest.py` drives a fresh 1280×720 Chromium session through the complete three-colony route using ordinary clicks and keys. Set `SILENT_ARM_CHROME` and optionally `SILENT_ARM_URL` for a different local browser or server. It checks mission rewards, both relay solutions and rejection, all four ships, all three rovers, the ending, pause, ship and rover save/resume, browser/WebGL errors, and external requests. Its four screenshots come directly from that playthrough, with no injected scene state. They include all six resources, mission, dialogue, log, local radar, galaxy minimap, spacecraft, and a colony orbit in the same frame. The fourth also includes the deployed rover beside its berthed carrier.
+
+## Blender art production
+
+All visual assets are authored in this repository with Blender 4.5.0 Python scripts. The visual direction is **Cartographer's Night**: ink-blue space, lantern-gold instruments, parchment logs, detailed spacecraft, luminous worlds, and readable silhouettes. The game uses a 3D chase camera, keyboard and mouse, static offline browser delivery, and synthesized Web Audio engines, scan tones, and relay chords.
 
 ### Source and render inventory
 
@@ -64,7 +80,29 @@ Six contract types: Deliver, Survey, Rescue, Salvage, Escort, and Relic Hunt. Th
 
 The title screen and log feature Kian's ink-blue flight suit, lantern-gold piping, star-map visor, and cheek scar. During flight only his cockpit silhouette and helmet light are visible. The hero gameplay frame must show the player ship or rover, planets or sites, resource numbers, and discovery log together. All game text is English.
 
-Session two must use the supplied, unchanged starter-kit `vendor/makefun-game.ts`, author root `main.ts` for Node 22 standard-library-only packaging, and build an offline static game. It must capture three or four actual gameplay screenshots, each at most 256 KiB, long side at most 1280 pixels and short side at least 480 pixels. Keep `game/` within 993 files and 48 MiB, and `index.html` within 1 MiB. Aim for more than 90% authored reproducible source. Never alter the initialized freshness record or license.
+Delivery caps are enforced by `main.ts`: three or four actual gameplay screenshots, each at most 256 KiB; `game/` within 993 entries and 48 MiB; and `index.html` within 1 MiB. The original starter kit was inspected without modification or copying. The authored dossier formatter was checked byte-for-byte against its reference builder. The initialized freshness record and license are preserved.
+
+### Session three visual verification
+
+Each replacement below was opened and inspected individually after rendering. All are **OK** for smooth surfaces, readable forward-facing labels, and a space-colony context. Portraits were compared with the other colony representatives and the ten native silhouettes. Existing Session 2 planets, native life, fleet renders, and space art were retained.
+
+| Portrait in `game/assets/portraits/` | Verified distinguishing features | Site in `game/assets/worlds/` | Verified architecture |
+| --- | --- | --- | --- |
+| `kian.png` | Adult pilot, ink/gold pressure suit, cheek scar, star-map helmet | — | — |
+| `kilnmoon.png` | Broad smith, heat radiator cuirass, welding optic | `kilnmoon-site.png` | Cylindrical vacuum foundry and induction array |
+| `lowlight.png` | Slender cave sensor operator, oxygen loop, photon probe | `lowlight-site.png` | Eroded ice vault and sealed capsule laboratories |
+| `dawnline.png` | White ceramic mantle, chest spectrometer, telemetry rods | `dawnline-site.png` | Heliostat circles and observatory dome |
+| `dustmere.png` | Survey cartridges, isotope counter, breathing loop | `dustmere-site.png` | Sealed expedition crawlers and excavation instruments |
+| `kelana.png` | Heavy pressure collar, paired hydrophones, star-song insignia | `kelana-site.png` | Crescent pressure habitats over an alien ocean |
+| `orrery.png` | Ceramic mechanical Tender, optical face, segmented breastplate | `orrery-site.png` | Radial memory archive and suspended data core |
+| `rustwake.png` | Asymmetric salvage armor, reinforced shoulder, ocular filter | `rustwake-site.png` | Orbital shipbreaking ribs and salvage gantry |
+| `verdance.png` | Sterile chest plate, alien culture ampoules, filtration line | `verdance-site.png` | Orbital quarantine reactors inside containment meridians |
+| `stormcrown.png` | Thruster pack, crossing arrest harness, altitude instrument | `stormcrown-site.png` | Independent aerostats over a gas-giant limb |
+| `lattice.png` | Signal mantle, optical conduits, wrist console | `lattice-site.png` | Broken torus exchange, suspended pods, maglev links |
+
+The final portrait entry point is `blender/session3_people.py`; the final site entry point is `blender/session3_sites.py`. Both overwrite the original PNG paths and save editable Blender scenes. `blender/export_flight.py` evaluates the original fleet/rover scenes and exports smooth real-time geometry to binary compressed mesh assets. No generated text manifests or render logs are committed.
+
+Tier 1 ends after the three relays. The remaining seven colony crises and six fleet abilities are future playable content; their art and lore are already available. The three rover designs share the magnetic-deck drive model in this build. This VM has no GPU device: the standard Chromium software path measured about 5–7 frames per second at the full HUD size. Hardware-accelerated performance still needs a separate playtest.
 
 ### Reproduce the artwork
 

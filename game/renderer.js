@@ -1,5 +1,7 @@
 import {add,sub,mul,unit,multiply,perspective,lookAt,transform,project,random} from './math.js';
 
+// Separate materials keep planet sampling and atmosphere math out of ship/rock fragments.
+// Illumination is interpolated from smooth vertex normals; planet terrain is baked once at boot.
 const VS=`precision highp float;
 attribute vec3 aPosition,aNormal,aColor; attribute float aEmission;
 uniform mat4 uModel,uVP;uniform mat3 uNormal;uniform float uMode;
@@ -9,32 +11,31 @@ void main(){vec4 p=uModel*vec4(aPosition,1.);vPosition=p.xyz;vLocal=aPosition;
  float diffuse=max(0.,dot(vNormal,normalize(vec3(-.65,.55,.65))));float fill=max(0.,dot(vNormal,normalize(vec3(.7,.1,-.6))));
  vLight=vec3(.20,.27,.38)+diffuse*vec3(1.1,1.,.82)+fill*vec3(.09,.18,.28);
  gl_Position=uVP*p;gl_PointSize=1.2+aEmission*2.3;}`;
-const FS=`precision highp float;
-uniform vec3 uEye,uTint;uniform float uMode,uKind,uTime;uniform sampler2D uPlanetTex;
-varying vec3 vNormal,vPosition,vLocal,vColor,vLight;varying float vEmission;
-void main(){
- if(uMode>3.5){if(length(gl_PointCoord-.5)>.5)discard;gl_FragColor=vec4(vColor*(.65+vEmission),1.);return;}
- vec3 N=normalize(vNormal),V=normalize(uEye-vPosition),L=normalize(vec3(-.65,.55,.65));
- vec3 col=vColor*uTint;float emission=vEmission;
- if(uMode>.5&&uMode<1.5){
-  vec3 p=normalize(vLocal);vec2 uv=vec2(atan(p.z,p.x)/6.283185+.5,asin(p.y)/3.141593+.5);
-  vec4 sampleColor=texture2D(uPlanetTex,uv);col=sampleColor.rgb;emission=sampleColor.a*.6;
- }
- if(uMode>1.5&&uMode<2.5){float rim=pow(1.-max(0.,dot(N,V)),3.);gl_FragColor=vec4(uTint*rim*.65,rim*.40);return;}
- vec3 c=col*vLight+col*emission*1.5;
- gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);
-}`;
+const FS={
+ solid:`precision highp float;uniform vec3 uTint;varying vec3 vColor,vLight;varying float vEmission;
+ void main(){vec3 c=vColor*uTint*(vLight+vEmission*1.5);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
+ planet:`precision highp float;uniform sampler2D uPlanetTex;varying vec3 vColor,vLight;
+ void main(){vec4 t=texture2D(uPlanetTex,vColor.xy);vec3 c=t.rgb*(vLight+t.a*.9);gl_FragColor=vec4(c/(c+vec3(.5))*1.4,1.);}`,
+ atmosphere:`precision highp float;uniform vec3 uEye,uTint;varying vec3 vPosition,vNormal;
+ void main(){float r=1.-max(0.,dot(normalize(vNormal),normalize(uEye-vPosition)));r=r*r*r;gl_FragColor=vec4(uTint*r*.65,r*.4);}`,
+ stars:`precision highp float;varying vec3 vColor;varying float vEmission;
+ void main(){vec2 p=gl_PointCoord-.5;if(dot(p,p)>.25)discard;gl_FragColor=vec4(vColor*(.65+vEmission),1.);}`
+};
 
 export class Renderer{
  constructor(canvas){
   this.canvas=canvas;this.gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true});
   if(!this.gl)throw new Error('A WebGL graphics context is required for the flight deck.');
   const g=this.gl,shader=(type,src)=>{const s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw new Error(g.getShaderInfoLog(s));return s;};
-  this.program=g.createProgram();g.attachShader(this.program,shader(g.VERTEX_SHADER,VS));g.attachShader(this.program,shader(g.FRAGMENT_SHADER,FS));g.linkProgram(this.program);if(!g.getProgramParameter(this.program,g.LINK_STATUS))throw new Error(g.getProgramInfoLog(this.program));
-  g.useProgram(this.program);this.uniform={};for(const n of ['Model','VP','Normal','Eye','Tint','Mode','Kind','Time'])this.uniform[n]=g.getUniformLocation(this.program,'u'+n);
-  this.attr=['Position','Normal','Color','Emission'].map(n=>g.getAttribLocation(this.program,'a'+n));
+  this.programs={};for(const [name,fs]of Object.entries(FS)){
+   const program=g.createProgram();g.attachShader(program,shader(g.VERTEX_SHADER,VS));g.attachShader(program,shader(g.FRAGMENT_SHADER,fs));
+   ['Position','Normal','Color','Emission'].forEach((a,i)=>g.bindAttribLocation(program,i,'a'+a));
+   g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw new Error(g.getProgramInfoLog(program));
+   const uniform={};for(const n of ['Model','VP','Normal','Eye','Tint'])uniform[n]=g.getUniformLocation(program,'u'+n);
+   this.programs[name]={program,uniform};
+  }
   const debug=g.getExtension('WEBGL_debug_renderer_info');this.software=debug&&/SwiftShader|llvmpipe|software/i.test(g.getParameter(debug.UNMASKED_RENDERER_WEBGL));
-  this.meshes={};this.sphere=this.buffer(sphere(24,16));this.planet=this.buffer(sphere(64,40));this.rock=this.buffer(sphere(24,16,true));this.torus=this.buffer(torus());this.cube=this.buffer(box());
+  this.meshes={};this.sphere=this.buffer(sphere(24,16));this.planet=this.buffer(sphere(64,40,false,true));this.rock=this.buffer(sphere(24,16,true));this.torus=this.buffer(torus());this.cube=this.buffer(box());
   this.planetTextures=[0,1,2].map(k=>this.planetTexture(k));
   this.gold=this.buffer(torus(64,8,.045,[.63,.36,.10]));this.cyan=this.buffer(torus(64,8,.018,[.04,.65,.8],.7));
   const rng=random(34544190),stars=[];for(let i=0;i<1700;i++){const p=unit([rng()-.5,rng()-.5,rng()-.5]);stars.push(...mul(p,850+rng()*350),0,1,0,.55+rng()*.4,.70+rng()*.25,.90,rng()*.8);}this.stars=this.buffer(new Float32Array(stars));
@@ -46,10 +47,12 @@ export class Renderer{
  draw(mesh,m,mode=0,tint=[1,1,1],kind=0,points=false){
   const g=this.gl;if(!mesh)return;
   if(mesh.doubleSided||mesh===this.cube)g.disable(g.CULL_FACE);else g.enable(g.CULL_FACE);
-  g.bindBuffer(g.ARRAY_BUFFER,mesh.buffer);const sizes=[3,3,3,1],off=[0,12,24,36];for(let i=0;i<4;i++){g.enableVertexAttribArray(this.attr[i]);g.vertexAttribPointer(this.attr[i],sizes[i],g.FLOAT,false,40,off[i]);}
-  g.uniformMatrix4fv(this.uniform.Model,false,m);const n=new Float32Array(9);for(let c=0;c<3;c++){const q=m[c*4]**2+m[c*4+1]**2+m[c*4+2]**2;for(let r=0;r<3;r++)n[c*3+r]=m[c*4+r]/q;}g.uniformMatrix3fv(this.uniform.Normal,false,n);
+  const material=this.programs[mode===1?'planet':mode===2?'atmosphere':mode===4?'stars':'solid'],u=material.uniform;
+  g.useProgram(material.program);g.uniformMatrix4fv(u.VP,false,this.vp);g.uniform3fv(u.Eye,this.eye);
+  g.bindBuffer(g.ARRAY_BUFFER,mesh.buffer);const sizes=[3,3,3,1],off=[0,12,24,36];for(let i=0;i<4;i++){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,sizes[i],g.FLOAT,false,40,off[i]);}
+  g.uniformMatrix4fv(u.Model,false,m);const n=new Float32Array(9);for(let c=0;c<3;c++){const q=m[c*4]**2+m[c*4+1]**2+m[c*4+2]**2;for(let r=0;r<3;r++)n[c*3+r]=m[c*4+r]/q;}g.uniformMatrix3fv(u.Normal,false,n);
   if(mode===1){g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.planetTextures[kind]);}
-  g.uniform3fv(this.uniform.Tint,tint);g.uniform1f(this.uniform.Mode,mode);g.uniform1f(this.uniform.Kind,kind);g.drawArrays(points?g.POINTS:g.TRIANGLES,0,mesh.count);
+  g.uniform3fv(u.Tint,tint);g.drawArrays(points?g.POINTS:g.TRIANGLES,0,mesh.count);
  }
  planetTexture(kind){
   const g=this.gl,w=512,h=256,data=new Uint8Array(w*h*4),smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
@@ -87,12 +90,11 @@ export class Renderer{
   for(let i=0;i<12;i++){const a=i*Math.PI/6;this.draw(this.sphere,transform([2+Math.cos(a)*12,-6.4,-44+Math.sin(a)*12],[.16,.16,.16]),0,[.1,.8,.9]);}
  }
  render(s,time){
-  const g=this.gl,c=this.canvas,dpr=this.software?.75:Math.min(devicePixelRatio,1.5),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.enable(g.DEPTH_TEST);g.enable(g.CULL_FACE);g.cullFace(g.BACK);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);g.useProgram(this.program);
+  const g=this.gl,c=this.canvas,dpr=this.software ? .75 : Math.min(devicePixelRatio,1.5),w=Math.round(c.clientWidth*dpr),h=Math.round(c.clientHeight*dpr);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}g.viewport(0,0,w,h);g.enable(g.DEPTH_TEST);g.enable(g.CULL_FACE);g.cullFace(g.BACK);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
   const f=[-Math.sin(s.yaw)*Math.cos(s.pitch),Math.sin(s.pitch),-Math.cos(s.yaw)*Math.cos(s.pitch)];
   const off=s.roving?[6,5,10]:[5,5.7,13];const cs=Math.cos(s.yaw),sn=Math.sin(s.yaw);
   this.eye=add(s.p,[off[0]*cs+off[2]*sn,off[1],-off[0]*sn+off[2]*cs]);
   const aim=add(s.p,mul(f,s.roving?4:13));this.vp=multiply(perspective(.91,w/h),lookAt(this.eye,aim));
-  g.uniformMatrix4fv(this.uniform.VP,false,this.vp);g.uniform3fv(this.uniform.Eye,this.eye);g.uniform1f(this.uniform.Time,time);
   this.draw(this.stars,transform(mul(s.p,.90)),4,[1,1,1],0,true);
   const pp=s.system===0?[-37,20,-127]:s.system===1?[-48,26,-158]:[-55,24,-175],r=[31,46,57][s.system];
   this.draw(this.planet,transform(pp,[r,r,r],time*.008),1,[1,1,1],s.system);
@@ -104,6 +106,8 @@ export class Renderer{
    this.draw(this.cube,transform(p,[.7,.7,1.2],time*.2,.2),0,[.49,.33,.11]);this.draw(this.cyan,transform(p,[1,1,1],time*.3),0,[1,1,1]);
   }
   const id=s.roving?s.rover:s.ship;
+  // A rover sortie leaves its carrier visibly berthed on the magnetic survey deck.
+  if(s.roving)this.draw(this.meshes[s.ship],transform([-4,-5.65,-42],[.85,.85,.85],.25),0,[1,1,1]);
   this.draw(this.meshes[id],transform(s.p,s.roving?[.75,.75,.75]:[1,1,1],s.yaw,s.roving?0:s.pitch,s.bank),0,[1,1,1]);
   if(!s.roving&&Math.abs(s.speed)>1){
    for(const side of [-1,1]){const exhaust=[side*1.2,0,3.0];const pos=add(s.p,[exhaust[0]*cs+exhaust[2]*sn,-.1,-exhaust[0]*sn+exhaust[2]*cs]);this.draw(this.sphere,transform(pos,[.18,.18,.5+Math.abs(s.speed)*.055],s.yaw),0,[.025,.55,1]);}
@@ -114,6 +118,6 @@ export class Renderer{
 }
 
 // Smooth meshes retain surface normals and curvature. Rock displacement is continuous.
-function sphere(nx=72,ny=44,rough=false){const a=[],rng=random(31);const point=(u,v)=>{const p=[Math.sin(v)*Math.cos(u),Math.cos(v),Math.sin(v)*Math.sin(u)];const d=rough?1+.09*Math.sin(p[0]*7+p[1]*4)+.06*Math.cos(p[2]*11-p[1]*3)+.04*Math.sin(p[0]*19+p[2]*9):1;return{p:mul(p,d),n:p};};for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const u=i/nx*Math.PI*2,v=j/ny*Math.PI;const p=[point(u,v),point(u+Math.PI*2/nx,v),point(u+Math.PI*2/nx,v+Math.PI/ny),point(u,v+Math.PI/ny)];for(const k of [0,1,2,0,2,3])a.push(...p[k].p,...p[k].n,.6,.64,.68,0);}return new Float32Array(a);}
+function sphere(nx=72,ny=44,rough=false,uv=false){const a=[];const point=(u,v)=>{const p=[Math.sin(v)*Math.cos(u),Math.cos(v),Math.sin(v)*Math.sin(u)];const d=rough?1+.09*Math.sin(p[0]*7+p[1]*4)+.06*Math.cos(p[2]*11-p[1]*3)+.04*Math.sin(p[0]*19+p[2]*9):1;return{p:mul(p,d),n:p,col:uv?[u/Math.PI/2+.5,1-v/Math.PI,0]:[.6,.64,.68]};};for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const u=i/nx*Math.PI*2,v=j/ny*Math.PI;const p=[point(u,v),point(u+Math.PI*2/nx,v),point(u+Math.PI*2/nx,v+Math.PI/ny),point(u,v+Math.PI/ny)];for(const k of [0,1,2,0,2,3])a.push(...p[k].p,...p[k].n,...p[k].col,0);}return new Float32Array(a);}
 function torus(n=64,m=10,tube=.075,col=[.24,.32,.4],emit=0){const a=[];const point=(u,v)=>({p:[(1+tube*Math.cos(v))*Math.cos(u),(1+tube*Math.cos(v))*Math.sin(u),tube*Math.sin(v)],n:[Math.cos(v)*Math.cos(u),Math.cos(v)*Math.sin(u),Math.sin(v)]});for(let i=0;i<n;i++)for(let j=0;j<m;j++){const u=i/n*Math.PI*2,v=j/m*Math.PI*2,p=[point(u,v),point(u+Math.PI*2/n,v),point(u+Math.PI*2/n,v+Math.PI*2/m),point(u,v+Math.PI*2/m)];for(const k of [0,1,2,0,2,3])a.push(...p[k].p,...p[k].n,...col,emit);}return new Float32Array(a);}
 function box(){const a=[];for(let axis=0;axis<3;axis++)for(const sign of [-1,1]){const n=[0,0,0];n[axis]=sign;const p=[];for(const [u,v]of [[-1,-1],[1,-1],[1,1],[-1,1]]){const q=[0,0,0];q[axis]=sign*.5;q[(axis+1)%3]=u*.5;q[(axis+2)%3]=v*.5;p.push(q);}for(const k of [0,1,2,0,2,3])a.push(...p[k],...n,.62,.66,.7,0);}return new Float32Array(a);}
