@@ -2,6 +2,12 @@
 
 **Chart the dark. Relight the colonies.**
 
+[![make.fun · best-space-exploration-game-20261204-1200](https://make.fun/badge/best-space-exploration-game-20261204-1200.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200)
+[![rank](https://make.fun/badge/best-space-exploration-game-20261204-1200/unaykuhy/the-silent-arm-entry/rank.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200)
+[![reward](https://make.fun/badge/best-space-exploration-game-20261204-1200/unaykuhy/the-silent-arm-entry/reward.svg)](https://make.fun/bounty/best-space-exploration-game-20261204-1200)
+
+[Enter THE SILENT ARM in the make.fun space exploration bounty](https://make.fun/bounty/best-space-exploration-game-20261204-1200).
+
 Forty years after the Silence severed every long-range signal between the ten human colonies of the Lantern Arm, KIAN takes his patched skiff, Wren, into the dark. He is a 29-year-old male Wayfinder and former cartographer who lost his family when the Silence fell. Quiet, stubborn, and warm in his private logs, he charts a route between people who have forgotten how to hear one another.
 
 ## Play the Tier 1 build
