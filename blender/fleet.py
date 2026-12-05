@@ -137,7 +137,7 @@ def dromedary(p):
     box('Forward command cabin',(0,2.05,.22),(1.1,1.6,.78),saffron)
     cockpit(2.0,.75,p,.46,.75)
     beam('Caravan pennant mast',(-.4,-.3,1.4),(-.4,-.3,2.25),.035,p['gold'])
-    wing('Caravan pennant',[(-.4,-.3),(-.4,.4),(-.4,.5)],2,.01,p['red'])
+    mesh('Caravan pennant',[(-.4,-.3,2.2),(-.4,.7,2.08),(-.4,-.3,1.83)],[(0,1,2)],p['red'],0)
     markings('DROMEDARY',-1.8,1.04,p)
 
 
@@ -163,7 +163,7 @@ def layar(p):
             line('Solar lattice weft',[(s*.7,y,.54),(s*(4.05-(y+1.4)*.25),y-.3,.54)],.012,p['gold'])
         nav(s*4.2,-2.1,.55,p)
     beam('Navigation sail mast',(0,-.4,.2),(0,-.4,1.9),.055,p['gold'])
-    wing('Upright coral sail',[(-.03,-.4),(-.03,-1.9),(-.03,.9)],1.65,.03,coral)
+    mesh('Upright coral sail',[(0,-.4,1.9),(0,-1.9,.65),(0,.9,.65)],[(0,1,2)],coral,0)
     for i in range(3):
         sphere('Guide-star navigation bead',(0,-.5+i*.34,1.84),(.06,.06,.06),p['cyan'])
 
@@ -238,7 +238,7 @@ def squall(p):
         wing('Severely swept racing wing',[(s*.4,1.1),(s*3.9,-2.65),(s*3.7,-3.0),(s*.4,-1.9)],-.08,.12,violet)
         line('Brass wing edge',[(s*.4,1.1,.03),(s*3.9,-2.65,.03),(s*3.7,-3,.03)],.045,p['gold'])
         engine(s*.67,-2.5,0,.44,p,'cyan',1.25)
-        wing('Upturned tail vane',[(s*.5,-1.7),(s*.65,-2.7),(s*.8,-2.2)],1,.08,violet)
+        mesh('Upturned tail vane',[(s*.5,-1.7,.05),(s*.65,-2.7,.05),(s*.65,-2.5,1.2)],[(0,1,2)],violet,0)
         beam('Tail vane support',(s*.5,-2.2,0),(s*.65,-2.2,1),.055,p['gold'])
         for j in range(3):
             panel(s*1.45+s*j*.45,-1.2-j*.4,.04,.26,.4,p,violet)
